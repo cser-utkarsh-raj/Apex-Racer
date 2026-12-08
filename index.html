@@ -761,6 +761,26 @@
         .race-story{color:#d4deed;font:500 15px/1.5 system-ui,sans-serif;margin:10px 0}
         @media(max-width:700px){#tour-stage-list{grid-template-columns:1fr}.campaign-stage{min-height:auto}.chapter-title{font-size:16px}.pixel-btn{font-size:11px;letter-spacing:.4px}}
         @media(prefers-reduced-motion:reduce){.pixel-btn,#hud-nitro-fill,#hud-rpm-fill{transition:none}}
+        /* Arcade identity: pixel titles and HUD, readable supporting text, beveled game controls. */
+        :root{--pixel-font:'Press Start 2P',monospace;--arcade-font:'VT323',monospace}
+        body,html{font-family:var(--arcade-font);font-size:20px}
+        .pixel-btn{font-family:var(--pixel-font);font-size:9px;line-height:1.55;letter-spacing:0;border-radius:3px;border:2px solid #526784;box-shadow:3px 4px 0 #040813,inset 0 2px 0 #ffffff22}
+        .pixel-card,.modal-box{border-radius:4px!important;border:2px solid #42536c!important;box-shadow:5px 5px 0 #030710,0 12px 35px #0006!important}
+        .menu-title{font-family:var(--pixel-font);font-size:clamp(18px,3.45vw,48px);font-style:normal;line-height:1.3;letter-spacing:-1px;text-shadow:4px 4px 0 #050a13,0 0 28px #6beaff38}
+        .menu-subtitle,.chapter-kicker,.chapter-meta,.race-objective{font-family:var(--arcade-font);font-size:16px;letter-spacing:1px}
+        #hud-speed{font:400 clamp(36px,6vw,68px)/.9 var(--arcade-font);font-style:normal;letter-spacing:0;text-shadow:3px 3px 0 #040a13,0 0 16px #61e6ff55}
+        #hud-gear,#hud-nitro-label,#hud-drift-tag,#hud-race-title,#hud-race-lap,#hud-race-timer{font-family:var(--arcade-font);font-size:16px!important;line-height:1}
+        #hud-race-objective{font-size:14px}
+        .chapter-title{font-family:var(--pixel-font);font-size:12px;line-height:1.5}
+        .chapter-brief,.race-story{font-family:var(--arcade-font);font-size:19px;line-height:1.15}
+        .campaign-stage{border-left:4px solid var(--primary);gap:5px}
+        .spec-row,.garage-specs-panel>div:first-child{font-family:var(--arcade-font);font-size:16px!important}
+        #garage-car-title{font-family:var(--pixel-font);font-size:12px!important;line-height:1.55}
+        #garage-car-picker{width:100%;font:18px var(--arcade-font);color:#d8f7ff;background:#0b1526;border:2px solid #52708f;padding:5px}
+        #garage-car-picker option{background:#0b1526;color:#fff}
+        .garage-nav-bar{gap:8px}
+        @media(max-width:700px){.menu-title{font-size:clamp(15px,3.2vw,28px)}.pixel-btn{font-size:8px}.chapter-title{font-size:10px}.chapter-brief{font-size:16px}.spec-row{font-size:13px!important}}
+
     </style>
 </head>
 <body>
@@ -867,6 +887,8 @@
                 <div class="spec-bar-wrap"><div id="stat-bar-drift" class="spec-bar-fill" style="width: 91%;"></div></div>
             </div>
 
+            <label for="garage-car-picker" style="font-size:14px;color:var(--primary);">VEHICLE ROSTER <span id="garage-roster-count"></span></label>
+            <select id="garage-car-picker" aria-label="Choose vehicle"></select>
             <button id="btn-drive-selected" class="pixel-btn pixel-btn-primary" style="margin-top: 4px;">SELECT & DRIVE</button>
         </div>
 
