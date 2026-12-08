@@ -41,12 +41,12 @@ export class DrivingFX {
         if(!enabled||!physics||!car){this.reset();return;}
         const speed=physics.speed, accel=(speed-this.previousSpeed)/Math.max(dt,.001);this.previousSpeed=speed;
         const k=1-Math.exp(-dt*8);
-        this.pitch+=(THREE.MathUtils.clamp(-accel*.0025,-.07,.07)-this.pitch)*k;
+        this.pitch+=(THREE.MathUtils.clamp(accel*.0025,-.07,.07)-this.pitch)*k;
         this.roll+=(THREE.MathUtils.clamp(physics.steerInput*Math.abs(speed)*.0019,-.095,.095)-this.roll)*k;
         // Euler YXZ keeps the canonical heading independent of local pitch/roll.
         car.rotation.order='YXZ';car.rotation.x=this.pitch;car.rotation.z=this.roll;
         this.points.visible=true;
-        this.shadow.visible=true;this.shadow.position.set(physics.x,world?.getHeight(physics.x,physics.z)+.035||physics.y+.035,physics.z);
+        this.shadow.visible=true;this.shadow.position.set(physics.x,(world?.getHeight?.(physics.x,physics.z) ?? physics.y)+.035,physics.z);
         this.shadow.scale.set(2.7,4.8,1);this.shadow.rotation.set(-Math.PI/2,0,-physics.angle);
         const kind=physics.isNitroActive?1:0;
         const rate=physics.isNitroActive?65:physics.isDrifting?42:0;
