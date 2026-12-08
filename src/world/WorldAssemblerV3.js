@@ -693,6 +693,7 @@ export class WorldAssemblerV3 {
         }
 
         this._resolveGuardrails();
+        this._roadDressing?.update(dt,this.game?.physics);
         this._resolveTrackEnds();
 
         if (this._sky && this.game && this.game.camera) {
