@@ -579,6 +579,11 @@ class ApexGame {
             });
         });
         
+        const picker=document.getElementById('garage-car-picker');
+        if(picker){
+            this.garageUI.cars.forEach((car,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=car.name;picker.appendChild(option);});
+            picker.addEventListener('change',async()=>{const index=Number(picker.value);if(!Number.isInteger(index)||!this.garageUI.cars[index])return;this.garageUI.currentIndex=index;this.updateGarageDisplay();await this.loadVehicle(this.garageUI.getCurrentCar());});
+        }
         const garageCloseBtn = document.getElementById('btn-garage-close');
         if (garageCloseBtn) {
             garageCloseBtn.addEventListener('click', () => {
@@ -708,6 +713,8 @@ class ApexGame {
     
     updateGarageDisplay() {
         const car = this.garageUI.getCurrentCar();
+        const picker=document.getElementById('garage-car-picker');if(picker)picker.value=String(this.garageUI.currentIndex);
+        const roster=document.getElementById('garage-roster-count');if(roster)roster.textContent=`${this.garageUI.currentIndex+1}/${this.garageUI.cars.length}`;
         document.getElementById('garage-car-title').innerText = car.name.toUpperCase();
         document.getElementById('garage-car-class').innerText = `${car.class.toUpperCase()} • $${car.price.toLocaleString()}`;
         
@@ -1004,13 +1011,11 @@ class ApexGame {
     async loadVehicle(carInfo) {
         console.log(`Loading vehicle: ${carInfo.name}...`);
         
-        if (this.carMesh) {
-            this.scene.remove(this.carMesh);
-        }
-        
-        this.wheels = { fl: [], fr: [], rl: [], rr: [] };
-        
+        const loadToken=(this._vehicleLoadToken||0)+1;this._vehicleLoadToken=loadToken;
         const contract = await this.vehicleLoader.createVehicleMesh(carInfo.id);
+        if(loadToken!==this._vehicleLoadToken)return;
+        if(this.carMesh)this.scene.remove(this.carMesh);
+        this.wheels = { fl: [], fr: [], rl: [], rr: [] };
         this.carMesh = contract.root;
         this.carMesh.rotation.order = 'YXZ';
         this.drivingFX?.reset();
@@ -1044,6 +1049,8 @@ class ApexGame {
             name: 'merged_body'
         });
         for (const wheel of wheelGroups) {
+            const bounds=new THREE.Box3().setFromObject(wheel);
+            wheel.userData.rollingRadius=THREE.MathUtils.clamp((bounds.max.y-bounds.min.y)/2,.20,.85);
             mergeVehicleParts(wheel, { name: 'merged_wheel' });
         }
         console.log(`[Vehicle] ${carInfo.id}: ${bodyMerge.merged} body batch(es), ` +
@@ -1137,11 +1144,11 @@ class ApexGame {
             this.drivingFX?.update(delta,this.physics,this.carMesh,this.mapLoader,!raceLocked,controls);
             // Wheel animations
             const speed = this.physics.speed;
-            const spinDelta = speed * 1.5 * delta;
+            const spinDelta = speed * delta;
             const steerTarget = this.physics.steerAngle * 0.75;
             
             const spin = (w, isFront) => {
-                w.rotation.x -= spinDelta;
+                w.rotation.x -= spinDelta / (w.userData.rollingRadius || .55);
                 if (isFront) {
                     // Positive steer input turns left, and a +Y wheel rotation
                     // also points the wheel left for the canonical -Z car.
