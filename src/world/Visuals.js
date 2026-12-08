@@ -198,6 +198,7 @@ export function addSurfaceDetail(material, kind = 'terrain', extra = {}) {
         shader.uniforms.uDetail = { value: extra.detail ?? 1.0 };
         shader.uniforms.uTint = { value: extra.tint ?? new THREE.Color(1, 1, 1) };
         shader.uniforms.uRoad = { value: kind === 'road' ? 1 : 0 };
+        shader.uniforms.uWetness = extra.wetness || {value:0};
 
         patchVertex(shader);
 
@@ -205,6 +206,7 @@ export function addSurfaceDetail(material, kind = 'terrain', extra = {}) {
             .replace('#include <common>', `#include <common>
                 uniform float uDetail;
                 uniform float uRoad;
+                uniform float uWetness;
                 uniform vec3 uTint;
                 ${NOISE_GLSL}
             `)
@@ -270,7 +272,8 @@ export function addSurfaceDetail(material, kind = 'terrain', extra = {}) {
                     float grain = dNoise(tuv * 26.0);
                     float patchN = dFbm(tuv * 0.22);
                     detailCol = vColor * (0.80 + grain * 0.30) * (0.86 + patchN * 0.24);
-                    surfaceRough = 0.44 + grain * 0.14;
+                    surfaceRough = mix(0.44 + grain * 0.14,0.13,uWetness);
+                    detailCol *= mix(1.0,.60,uWetness);
                     bump = grain * 0.5;
                 } else if (sId < 7.5) {
                     // Road paint: clean, slightly glossy, worn at the edges.
@@ -311,7 +314,9 @@ export function addSurfaceDetail(material, kind = 'terrain', extra = {}) {
                  roughnessFactor = mix(roughnessFactor, surfaceRough, clamp(uDetail, 0.0, 1.0));
                  roughnessFactor = clamp(roughnessFactor, 0.04, 1.0);
                 `
-            );
+            ).replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+                 metalnessFactor = mix(metalnessFactor,surfaceMetal,clamp(uDetail,0.0,1.0));
+            `);
     };
     material.customProgramCacheKey = () => `surface-${kind}-${extra.detail ?? 1}`;
     return material;
