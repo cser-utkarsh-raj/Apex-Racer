@@ -45,15 +45,12 @@ export class RaceManager {
         this.countdown = 3;
         this.countdownTimer = 1.0;
         
+        // Checkpoints are ordered toward -Z: spawn upstream, facing the road.
         const startCp = eventData.checkpoints[0];
-        if (this.game.physics) {
-            this.game.physics.x = startCp.x;
-            this.game.physics.z = startCp.z - 35;
-            this.game.physics.angle = 0;
-            this.game.physics.speed = 0;
-            this.game.physics.vx = 0;
-            this.game.physics.vz = 0;
-        }
+        const world = this.game.mapLoader;
+        const z = Math.min(startCp.z + 35, (world.route?.zMax ?? Infinity) - 4);
+        const bounds = world.getRoadBounds(z);
+        this.game.placeCarAtSpawn({ x: bounds.centerX, y: world.getHeight(bounds.centerX, z), z, angle: bounds.heading });
         
         const cdEl = document.getElementById('race-countdown-overlay');
         if (cdEl) {
@@ -66,9 +63,19 @@ export class RaceManager {
         console.log(`RaceManager: Started ${eventData.name}`);
     }
     
+    cancelEvent() {
+        this.state = 'INACTIVE';
+        this.activeEvent = null;
+        const cd = document.getElementById('race-countdown-overlay');
+        if (cd) cd.style.display = 'none';
+        this.updateBeacons();
+    }
+
     updateBeacons() {
         while (this.beaconGroup.children.length > 0) {
-            this.beaconGroup.remove(this.beaconGroup.children[0]);
+            const mesh = this.beaconGroup.children[0];
+            this.beaconGroup.remove(mesh);
+            mesh.geometry?.dispose();
         }
         
         if (!this.activeEvent || this.state === 'FINISHED' || this.state === 'INACTIVE') return;
@@ -157,7 +164,8 @@ export class RaceManager {
                 eventName: this.activeEvent.name,
                 time: this.raceTime,
                 rewardCash: rewardCash,
-                rewardRep: rewardRep
+                rewardRep: rewardRep,
+                tourStage: this.activeEvent.tourStage || null
             });
         }
     }
