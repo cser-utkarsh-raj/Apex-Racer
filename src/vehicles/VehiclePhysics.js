@@ -44,6 +44,8 @@ export class VehiclePhysics {
         this.idleRpm = 900;
         this.isDrifting = false;
         this.isNitroActive = false;
+        this.nitroCharge = 1;
+        this.nitroExhausted = false;
     }
     
     update(delta, controls) {
@@ -53,6 +55,17 @@ export class VehiclePhysics {
         const topSpeedMs = (this.specs.topSpeed * 0.27778);
         const reverseTopMs = (this.specs.reverseSpeed * 0.27778);
         
+        // Finite boost: release after depletion, recharge while driving/drifting.
+        const forwardBoost = controls.throttle && !controls.brake && this.speed >= 0;
+        if (!controls.nitro) this.nitroExhausted = false;
+        this.isNitroActive = Boolean(forwardBoost && controls.nitro && !this.nitroExhausted && this.nitroCharge > 0);
+        if (this.isNitroActive) {
+            this.nitroCharge = Math.max(0, this.nitroCharge - delta * 0.20);
+            if (this.nitroCharge === 0) this.nitroExhausted = true;
+        } else if (this.speed > 5) {
+            const driftRecharge = controls.handbrake && Math.abs(this.steerInput) > 0.2;
+            this.nitroCharge = Math.min(1, this.nitroCharge + delta * (driftRecharge ? 0.12 : 0.025));
+        }
         // 1. Throttle, Reverse & Braking
         if (controls.throttle) {
             if (this.speed < -0.5) {
@@ -60,17 +73,15 @@ export class VehiclePhysics {
                 this.speed += this.specs.brakeForce * delta;
             } else {
                 let accel = this.specs.acceleration;
-                if (controls.nitro) {
-                    accel *= this.specs.nitroMultiplier;
-                    this.isNitroActive = true;
-                } else {
-                    this.isNitroActive = false;
-                }
+                if (this.isNitroActive) accel *= this.specs.nitroMultiplier;
                 
                 // Power curve with exponential drag above 250 km/h
-                const speedRatio = Math.max(0, this.speed / topSpeedMs);
+                const speedCap = topSpeedMs * (this.isNitroActive ? 1.12 : 1);
+                const speedRatio = Math.max(0, this.speed / speedCap);
                 const powerFactor = Math.max(0.15, 1.0 - Math.pow(speedRatio, 1.8));
-                this.speed = Math.min(topSpeedMs, this.speed + accel * powerFactor * delta);
+                this.speed = this.speed > speedCap
+                    ? Math.max(speedCap, this.speed - 8 * delta)
+                    : Math.min(speedCap, this.speed + accel * powerFactor * delta);
             }
         } else if (controls.brake) {
             this.isNitroActive = false;
@@ -147,8 +158,9 @@ export class VehiclePhysics {
         
         // Lateral traction & slide recovery: glued to the road when driving straight
         const lateralGrip = this.isDrifting ? (this.specs.driftGrip || 0.82) : 0.98;
-        this.vx = THREE.MathUtils.lerp(this.vx, targetVx, delta * (lateralGrip * 16.0));
-        this.vz = THREE.MathUtils.lerp(this.vz, targetVz, delta * (lateralGrip * 16.0));
+        const tractionResponse = 1 - Math.exp(-delta * lateralGrip * 16.0);
+        this.vx = THREE.MathUtils.lerp(this.vx, targetVx, tractionResponse);
+        this.vz = THREE.MathUtils.lerp(this.vz, targetVz, tractionResponse);
         
         // 5. Integrate Position
         this.x += this.vx * delta;
