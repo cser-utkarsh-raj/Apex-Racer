@@ -14,7 +14,7 @@ import { createGradePass } from './world/PostFX.js';
 import { DrivingFX } from './world/DrivingFX.js';
 import { TrafficSystem } from './traffic/TrafficSystem.js';
 import { RaceManager } from './race/RaceManager.js';
-import { STAGES, readTour, isUnlocked, recordResult, makeStageEvent } from './race/WorldTour.js';
+import { STAGES, readTour, isUnlocked, recordResult, makeStageEvent, goalLabel, goalProgress } from './race/WorldTour.js';
 import { GarageUI } from './ui/GarageUI.js';
 import { AudioEngine } from './audio/AudioEngine.js';
 import { TouchControls, detectTouch } from './ui/TouchControls.js';
@@ -177,6 +177,18 @@ class ApexGame {
         ringMesh.position.set(0, 0.26, 5000);
         podiumGroup.add(ringMesh);
         this.scene.add(podiumGroup);
+        // Dedicated studio rig at the isolated showroom; never illuminate the road.
+        this.showroomRig = new THREE.Group();this.showroomRig.position.z=5000;
+        const studioMat=new THREE.MeshStandardMaterial({color:0x111b2d,metalness:.55,roughness:.27});
+        const floor=new THREE.Mesh(new THREE.CircleGeometry(17,64),studioMat);floor.rotation.x=-Math.PI/2;floor.position.y=-.03;this.showroomRig.add(floor);
+        const rimMat=new THREE.MeshBasicMaterial({color:0x65a9ff});
+        for(let i=0;i<6;i++){
+            const a=i*Math.PI/3,bar=new THREE.Mesh(new THREE.BoxGeometry(.12,3.6,.12),rimMat);bar.position.set(Math.cos(a)*7,1.8,Math.sin(a)*7);this.showroomRig.add(bar);
+        }
+        for(const [color,x,y,z,intensity] of [[0xffffff,-3,5,3,65],[0x73aaff,4,3,-4,45],[0xffb08a,0,4,5,28]]){
+            const l=new THREE.PointLight(color,intensity,18,2);l.position.set(x,y,z);this.showroomRig.add(l);
+        }
+        this.scene.add(this.showroomRig);
         
         // 2. Setup UI & Keyboard
         this.setupUI();
@@ -228,6 +240,10 @@ class ApexGame {
         this.raceManager.onRaceFinished = (res) => {
             if (res.tourStage) this.tourTimes = recordResult(this.tourTimes, res.tourStage, res.time, this.tourStorage);
             document.getElementById('res-event-name').innerText = res.eventName;
+            const story = document.getElementById('res-story');
+            if(story) story.textContent = res.ending || 'Clean finish. Return to the garage to choose your next event.';
+            const objective = document.getElementById('res-objective');
+            if(objective) objective.textContent = res.goal ? `${res.bonus?'BONUS EARNED':'BONUS INCOMPLETE'} · ${goalLabel(res.goal)} (${Math.round(goalProgress(res.goal,res.stats)*100)}%)` : '';
             document.getElementById('res-final-time').innerText = `${res.time.toFixed(2)}s`;
             document.getElementById('res-cash').innerText = `+$${res.rewardCash.toLocaleString()}`;
             document.getElementById('res-rep').innerText = `+${res.rewardRep} REP`;
@@ -631,7 +647,10 @@ class ApexGame {
             const unlocked = isUnlocked(index, this.tourTimes);
             const best = this.tourTimes[stage.id];
             button.disabled = !unlocked || this.tourLoading;
-            button.textContent = `${stage.name} — ${stage.description}${best ? ` | BEST ${best.toFixed(2)}s` : unlocked ? ' | READY' : ' | LOCKED'}`;
+            button.classList.add('campaign-stage');
+            for(const [className,value] of [['chapter-kicker',`${stage.description} · ${stage.mode}`],['chapter-title',stage.name],['chapter-brief',unlocked?stage.briefing:'Complete the preceding chapter to reveal the briefing.'],['chapter-meta',`${best ? `BEST ${best.toFixed(2)}s` : unlocked ? 'READY' : 'LOCKED'}${unlocked ? ` · BONUS: ${goalLabel(stage.goal)}`:''}`]]){
+                const el=document.createElement('span');el.className=className;el.textContent=value;button.appendChild(el);
+            }
             button.addEventListener('click', () => this.startTourStage(index));
             list.appendChild(button);
         });
@@ -644,6 +663,8 @@ class ApexGame {
         this.raceManager.startEvent(event);
         document.getElementById('race-banner').style.display = 'block';
         document.getElementById('hud-race-title').innerText = event.name;
+        const goal = document.getElementById('hud-race-objective');
+        if(goal) goal.textContent = event.goal ? `BONUS: ${goalLabel(event.goal)} · 0%` : '';
     }
 
     async startTourStage(index) {
@@ -654,9 +675,9 @@ class ApexGame {
         status.textContent = 'LOADING STAGE…';
         try {
             const stage = STAGES[index];
-            if (this.mapLoader.currentWorldId !== stage.id && !await this.mapLoader.loadWorld(stage.id)) throw new Error('World failed to load');
+            if (this.mapLoader.currentWorldId !== stage.world && !await this.mapLoader.loadWorld(stage.world)) throw new Error('World failed to load');
             this.updateMenuDisplay();
-            this.audioEngine?.switchMusicTrack(stage.id);
+            this.audioEngine?.switchMusicTrack(stage.world);
             this.startRaceEvent(makeStageEvent(index, this.mapLoader.events[0]));
         } catch (err) {
             console.error('World Tour load failed:', err);
@@ -756,9 +777,9 @@ class ApexGame {
         if (this._isStageTransitioning) return;
         // A circuit wraps within its own map; it must never warp mid-event.
         if (this.raceManager.state === 'RACING') {
-            const charge = this.physics.nitroCharge;
+            const {nitroCharge,driftMeters,nearMisses} = this.physics;
             this.placeCarAtSpawn();
-            this.physics.nitroCharge = charge;
+            Object.assign(this.physics,{nitroCharge,driftMeters,nearMisses});
             if (this.world) this.world._stageTransitioning = false;
             return;
         }
@@ -858,6 +879,7 @@ class ApexGame {
             document.getElementById('race-banner').style.display = 'none';
         }
         this.currentScreen = screen;
+        if(this.showroomRig) this.showroomRig.visible=screen!=='GAME';
         if (this.audioEngine) {
             this.audioEngine.setMode(screen);
             this.audioEngine.setWorld(this.currentWorldId);
@@ -1276,6 +1298,9 @@ class ApexGame {
         }
         
         if (this.raceManager.state === 'RACING') {
+            const goal = this.raceManager.activeEvent?.goal;
+            const goalEl = document.getElementById('hud-race-objective');
+            if(goalEl) goalEl.textContent = goal ? `BONUS: ${goalLabel(goal)} · ${Math.round(goalProgress(goal,this.raceManager.stats)*100)}%` : '';
             const timerEl = document.getElementById('hud-race-timer');
             if (timerEl) {
                 const mins = Math.floor(this.raceManager.raceTime / 60);
