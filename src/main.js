@@ -1111,7 +1111,7 @@ class ApexGame {
             this.carMesh.position.set(this.physics.x, this.physics.y, this.physics.z);
             this.carMesh.rotation.y = this.physics.angle;
             
-            this.drivingFX?.update(delta,this.physics,this.carMesh,this.mapLoader,!raceLocked);
+            this.drivingFX?.update(delta,this.physics,this.carMesh,this.mapLoader,!raceLocked,controls);
             // Wheel animations
             const speed = this.physics.speed;
             const spinDelta = speed * 1.5 * delta;
