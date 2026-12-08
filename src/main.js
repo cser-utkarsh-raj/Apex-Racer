@@ -1054,9 +1054,10 @@ class ApexGame {
         const specs = {
             topSpeed: Math.min(270, (carInfo.topSpeed || 280) * 0.76),
             acceleration: (carInfo.accel || 8.0) * 1.65,
-            brakeForce: 78.0,
+            brakeForce: carInfo.brakeForce ?? 78.0,
+            nitroMultiplier: carInfo.nitroMultiplier ?? 1.45,
             handling: (carInfo.handling || 9.0) / 8.5,
-            driftGrip: 0.88 - ((carInfo.drift || 8.0) / 90.0)
+            driftGrip: carInfo.driftGrip ?? (0.88 - ((carInfo.drift || 8.0) / 90.0))
         };
         
         const showroom = (this.currentScreen === 'GARAGE' || this.currentScreen === 'MENU');
