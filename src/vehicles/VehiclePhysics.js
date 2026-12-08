@@ -174,7 +174,8 @@ export class VehiclePhysics {
         const sideVelocity = this.vx * rightX + this.vz * rightZ;
         const offRoad = this.game.mapLoader?.getClassification?.(this.x,this.z) === 1;
         const longitudinal = THREE.MathUtils.lerp(forwardVelocity,this.speed,1-Math.exp(-delta*16));
-        const grip = this.isDrifting ? (this.specs.driftGrip || .82)*3.3 : offRoad ? 7 : 15;
+        const wet = this.game.raceManager?.activeEvent?.weather === 'rain';
+        const grip = (this.isDrifting ? (this.specs.driftGrip || .82)*3.3 : offRoad ? 7 : 15) * (wet ? .78 : 1);
         const lateral = sideVelocity * Math.exp(-delta*grip);
         this.vx = forwardX * longitudinal + rightX * lateral;
         this.vz = forwardZ * longitudinal + rightZ * lateral;
