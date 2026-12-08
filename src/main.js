@@ -13,6 +13,7 @@ import { WorldAssemblerV3 } from './world/WorldAssemblerV3.js';
 import { createGradePass } from './world/PostFX.js';
 import { TrafficSystem } from './traffic/TrafficSystem.js';
 import { RaceManager } from './race/RaceManager.js';
+import { STAGES, readTour, isUnlocked, recordResult, makeStageEvent } from './race/WorldTour.js';
 import { GarageUI } from './ui/GarageUI.js';
 import { AudioEngine } from './audio/AudioEngine.js';
 import { TouchControls, detectTouch } from './ui/TouchControls.js';
@@ -34,6 +35,9 @@ class ApexGame {
         
         this.trafficSystem = new TrafficSystem(this);
         this.raceManager = new RaceManager(this);
+        try { this.tourStorage = window.localStorage; } catch (_) { this.tourStorage = null; }
+        this.tourTimes = readTour(this.tourStorage);
+        this.tourLoading = false;
         this.garageUI = new GarageUI(this);
         this.audioEngine = new AudioEngine();
         this.audioEngine.setWorld('neo_tazader');
@@ -220,6 +224,7 @@ class ApexGame {
         }
         
         this.raceManager.onRaceFinished = (res) => {
+            if (res.tourStage) this.tourTimes = recordResult(this.tourTimes, res.tourStage, res.time, this.tourStorage);
             document.getElementById('res-event-name').innerText = res.eventName;
             document.getElementById('res-final-time').innerText = `${res.time.toFixed(2)}s`;
             document.getElementById('res-cash').innerText = `+$${res.rewardCash.toLocaleString()}`;
@@ -508,18 +513,15 @@ class ApexGame {
         });
         
         const racesBtn = document.getElementById('btn-races');
-        if (racesBtn) {
-            racesBtn.addEventListener('click', () => {
-                if (this.audioEngine) this.audioEngine.playButtonClick();
-                this.showScreen('GAME');
-                const event = this.mapLoader.events[0];
-                if (event) {
-                    this.raceManager.startEvent(event);
-                    document.getElementById('race-banner').style.display = 'block';
-                    document.getElementById('hud-race-title').innerText = event.name;
-                }
-            });
-        }
+        racesBtn?.addEventListener('click', () => this.openRaceMenu());
+        document.getElementById('btn-tour-close')?.addEventListener('click', () => {
+            if (!this.tourLoading) document.getElementById('tour-overlay').style.display = 'none';
+        });
+        document.getElementById('btn-current-circuit')?.addEventListener('click', () => {
+            if (this.tourLoading || !this.physics) return;
+            const event = this.mapLoader.events[0];
+            if (event) this.startRaceEvent(event);
+        });
         
         const settingsBtn = document.getElementById('btn-settings');
         if (settingsBtn) {
@@ -612,6 +614,56 @@ class ApexGame {
         }
     }
     
+    openRaceMenu() {
+        if (this.audioEngine) this.audioEngine.playButtonClick();
+        const list = document.getElementById('tour-stage-list');
+        const overlay = document.getElementById('tour-overlay');
+        if (!list || !overlay) return;
+        list.replaceChildren();
+        document.getElementById('tour-status').textContent = `${Object.keys(this.tourTimes).length} / ${STAGES.length} STAGES COMPLETE`;
+        STAGES.forEach((stage, index) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'pixel-btn';
+            button.style.cssText = 'text-align:left;white-space:normal;line-height:1.7;width:100%;';
+            const unlocked = isUnlocked(index, this.tourTimes);
+            const best = this.tourTimes[stage.id];
+            button.disabled = !unlocked || this.tourLoading;
+            button.textContent = `${stage.name} — ${stage.description}${best ? ` | BEST ${best.toFixed(2)}s` : unlocked ? ' | READY' : ' | LOCKED'}`;
+            button.addEventListener('click', () => this.startTourStage(index));
+            list.appendChild(button);
+        });
+        overlay.style.display = 'flex';
+    }
+
+    startRaceEvent(event) {
+        document.getElementById('tour-overlay').style.display = 'none';
+        this.showScreen('GAME');
+        this.raceManager.startEvent(event);
+        document.getElementById('race-banner').style.display = 'block';
+        document.getElementById('hud-race-title').innerText = event.name;
+    }
+
+    async startTourStage(index) {
+        if (this.tourLoading || !this.physics || !isUnlocked(index, this.tourTimes)) return;
+        this.tourLoading = true;
+        this.openRaceMenu();
+        const status = document.getElementById('tour-status');
+        status.textContent = 'LOADING STAGE…';
+        try {
+            const stage = STAGES[index];
+            if (this.mapLoader.currentWorldId !== stage.id && !await this.mapLoader.loadWorld(stage.id)) throw new Error('World failed to load');
+            this.updateMenuDisplay();
+            this.audioEngine?.switchMusicTrack(stage.id);
+            this.startRaceEvent(makeStageEvent(index, this.mapLoader.events[0]));
+        } catch (err) {
+            console.error('World Tour load failed:', err);
+            this.tourLoading = false;
+            this.openRaceMenu();
+            status.textContent = 'STAGE COULD NOT LOAD — TRY AGAIN';
+        } finally { this.tourLoading = false; }
+    }
+
     setTimeOfDay(tod) {
         if (tod === 'day') {
             this.scene.background.setHex(0x6eb7e8);
@@ -700,6 +752,14 @@ class ApexGame {
 
     async handleTrackEnd() {
         if (this._isStageTransitioning) return;
+        // A circuit wraps within its own map; it must never warp mid-event.
+        if (this.raceManager.state === 'RACING') {
+            const charge = this.physics.nitroCharge;
+            this.placeCarAtSpawn();
+            this.physics.nitroCharge = charge;
+            if (this.world) this.world._stageTransitioning = false;
+            return;
+        }
         this._isStageTransitioning = true;
 
         const currentWorld = this.currentWorldId || 'neo_tazader';
@@ -791,6 +851,10 @@ class ApexGame {
     }
     
     showScreen(screen) {
+        if (screen !== 'GAME' && this.raceManager.state !== 'INACTIVE') {
+            this.raceManager.cancelEvent();
+            document.getElementById('race-banner').style.display = 'none';
+        }
         this.currentScreen = screen;
         if (this.audioEngine) {
             this.audioEngine.setMode(screen);
@@ -1017,10 +1081,13 @@ class ApexGame {
                 nitro: this.isKeyPressed('shift') || this.isTouchPressed('nitro')
             };
             
-            this.physics.update(delta, controls);
-            this.trafficSystem.update(delta);
+            const raceLocked = this.raceManager.state === 'COUNTDOWN' || this.raceManager.state === 'FINISHED';
+            if (!raceLocked) {
+                this.physics.update(delta, controls);
+                this.trafficSystem.update(delta);
+            }
             this.raceManager.update(delta);
-            this.mapLoader.update(delta, this.physics.z);
+            if (this.raceManager.state !== 'FINISHED') this.mapLoader.update(delta, this.physics.z);
             
             const speedKmh = Math.round(Math.abs(this.physics.speed) / 0.27778);
             
