@@ -6,7 +6,7 @@ export class DrivingFX {
         this.scene = scene;
         this.count = mobile ? 96 : 240;
         this.particles = Array.from({length:this.count}, () => ({life:0,x:0,y:0,z:0,vx:0,vy:0,vz:0,kind:0,max:1}));
-        this.cursor = 0; this.carry = 0; this.pitch = 0; this.roll = 0; this.previousSpeed = 0;
+        this.cursor = 0; this.carry = 0; this.skidCursor=0; this.skidClock=0; this.pitch = 0; this.roll = 0; this.previousSpeed = 0;
         this.positions = new Float32Array(this.count*3);
         this.colors = new Float32Array(this.count*3);
         this.sizes = new Float32Array(this.count);
@@ -27,15 +27,19 @@ export class DrivingFX {
         g.addColorStop(0,'rgba(0,0,0,.72)');g.addColorStop(.58,'rgba(0,0,0,.48)');g.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=g;ctx.fillRect(0,0,64,64);
         this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(canvas),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}));
         this.shadow.rotation.x=-Math.PI/2;scene.add(this.shadow);this.shadow.visible=false;
+        const skidGeo=new THREE.PlaneGeometry(.20,1.0);skidGeo.rotateX(-Math.PI/2);
+        this.skids=new THREE.InstancedMesh(skidGeo,new THREE.MeshBasicMaterial({color:0x17191e,transparent:true,opacity:.62,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3}),mobile?128:384);
+        this.skids.count=0;this.skids.frustumCulled=false;this.skids.instanceMatrix.setUsage(THREE.DynamicDrawUsage);scene.add(this.skids);
+        this.skidTransform=new THREE.Object3D();
     }
-    reset(speed=0) { this.previousSpeed=speed;this.pitch=this.roll=this.carry=0;for(const p of this.particles)p.life=0;this.points.visible=false;this.shadow.visible=false; }
+    reset(speed=0) { this.previousSpeed=speed;this.pitch=this.roll=this.carry=0;for(const p of this.particles)p.life=0;this.points.visible=false;this.shadow.visible=false;this.skids.count=0;this.skidCursor=0;this.skidClock=0; }
     emit(x,y,z,angle,kind) {
         const p=this.particles[this.cursor++%this.count], r=Math.random()-.5;
         const side=(Math.random()<.5?-1:1)*.65;
         p.x=x+Math.cos(angle)*side+Math.sin(angle)*1.45;p.y=y+.28;p.z=z-Math.sin(angle)*side+Math.cos(angle)*1.45;
-        p.kind=kind;p.life=p.max=kind===1?.32+Math.random()*.22:.65+Math.random()*.45;
-        const velocity=kind===1?13:3;
-        p.vx=Math.sin(angle)*velocity+r*3;p.vz=Math.cos(angle)*velocity+r*3;p.vy=kind===1?.3:1.1+Math.random();
+        p.kind=kind;p.life=p.max=kind!==0?.32+Math.random()*.22:.65+Math.random()*.45;
+        const velocity=kind!==0?13:3;
+        p.vx=Math.sin(angle)*velocity+r*3;p.vz=Math.cos(angle)*velocity+r*3;p.vy=kind!==0?.3:1.1+Math.random();
     }
     update(dt,physics,car,world,enabled=true) {
         if(!enabled||!physics||!car){this.reset();return;}
@@ -48,7 +52,18 @@ export class DrivingFX {
         this.points.visible=true;
         this.shadow.visible=true;this.shadow.position.set(physics.x,(world?.getHeight?.(physics.x,physics.z) ?? physics.y)+.035,physics.z);
         this.shadow.scale.set(2.7,4.8,1);this.shadow.rotation.set(-Math.PI/2,0,-physics.angle);
-        const kind=physics.isNitroActive?1:0;
+        const kind=physics.isNitroActive?(physics.nitroMode==='SHOCKWAVE'?2:physics.nitroMode==='PERFECT'?1:3):0;
+        this.skidClock+=dt;
+        if(physics.isDrifting&&Math.abs(physics.slipAngle||0)>.12&&this.skidClock>.055){
+            this.skidClock=0;
+            for(const side of [-.72,.72]){
+                const a=physics.angle,x=physics.x+Math.cos(a)*side+Math.sin(a)*1.15,z=physics.z-Math.sin(a)*side+Math.cos(a)*1.15;
+                this.skidTransform.position.set(x,(world?.getHeight?.(x,z)??physics.y)+.028,z);
+                this.skidTransform.rotation.y=a;this.skidTransform.scale.set(1,1,Math.max(1,Math.abs(speed)*.057));this.skidTransform.updateMatrix();
+                const index=this.skidCursor++%this.skids.instanceMatrix.count;this.skids.setMatrixAt(index,this.skidTransform.matrix);this.skids.count=Math.min(this.skidCursor,this.skids.instanceMatrix.count);
+            }
+            this.skids.instanceMatrix.needsUpdate=true;
+        }
         const rate=physics.isNitroActive?65:physics.isDrifting?42:0;
         this.carry+=rate*dt;
         while(this.carry>=1){this.emit(physics.x,physics.y,physics.z,physics.angle,kind);this.carry--;}
@@ -56,9 +71,10 @@ export class DrivingFX {
             const p=this.particles[i];p.life=Math.max(0,p.life-dt);const j=i*3;
             if(p.life>0){p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;const t=p.life/p.max;
                 this.positions[j]=p.x;this.positions[j+1]=p.y;this.positions[j+2]=p.z;
-                this.colors[j]=p.kind===1?.24:.72;this.colors[j+1]=p.kind===1?.8:.75;this.colors[j+2]=1;
-                this.sizes[i]=p.kind===1?.16+.28*t:.45+(1-t)*1.8;
-                this.opacity[i]=t*(p.kind===1?.85:.30);
+                const rgb=p.kind===2?[.83,.25,1]:p.kind===3?[1,.62,.15]:p.kind===1?[.24,.8,1]:[.72,.75,.79];
+                this.colors[j]=rgb[0];this.colors[j+1]=rgb[1];this.colors[j+2]=rgb[2];
+                this.sizes[i]=p.kind!==0?.16+.28*t:.45+(1-t)*1.8;
+                this.opacity[i]=t*(p.kind!==0?.85:.30);
             }else this.opacity[i]=0;
         }
         for(const attr of Object.values(this.geometry.attributes))attr.needsUpdate=true;
