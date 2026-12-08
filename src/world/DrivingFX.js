@@ -35,8 +35,12 @@ export class DrivingFX {
         this.headlight.castShadow=false;scene.add(this.headlight,this.headlight.target);
         this.brakeGlow=new THREE.PointLight(0xff183d,0,5,2);scene.add(this.brakeGlow);
         this.impactEnergy=0;
+        this.rainDrops=Array.from({length:mobile?80:220},()=>({x:(Math.random()-.5)*38,y:Math.random()*13,z:(Math.random()-.5)*45}));
+        this.rainPositions=new Float32Array(this.rainDrops.length*6);
+        const rainGeo=new THREE.BufferGeometry();rainGeo.setAttribute('position',new THREE.BufferAttribute(this.rainPositions,3).setUsage(THREE.DynamicDrawUsage));
+        this.rain=new THREE.LineSegments(rainGeo,new THREE.LineBasicMaterial({color:0xb5d9ff,transparent:true,opacity:.32,depthWrite:false}));this.rain.frustumCulled=false;this.rain.visible=false;scene.add(this.rain);
     }
-    reset(speed=0) { this.previousSpeed=speed;this.pitch=this.roll=this.carry=0;for(const p of this.particles)p.life=0;this.points.visible=false;this.shadow.visible=false;this.skids.count=0;this.skidCursor=0;this.skidClock=0;this.headlight.intensity=0;this.brakeGlow.intensity=0;this.impactEnergy=0; }
+    reset(speed=0) { this.previousSpeed=speed;this.pitch=this.roll=this.carry=0;for(const p of this.particles)p.life=0;this.points.visible=false;this.shadow.visible=false;this.skids.count=0;this.skidCursor=0;this.skidClock=0;this.headlight.intensity=0;this.brakeGlow.intensity=0;this.impactEnergy=0;this.rain.visible=false; }
     emit(x,y,z,angle,kind) {
         const p=this.particles[this.cursor++%this.count], r=Math.random()-.5;
         const side=(Math.random()<.5?-1:1)*.65;
@@ -47,6 +51,9 @@ export class DrivingFX {
     }
     update(dt,physics,car,world,enabled=true,controls={}) {
         if(!enabled||!physics||!car){this.reset();return;}
+        const rainy=world?.game?.raceManager?.activeEvent?.weather==='rain';
+        this.rain.visible=rainy;
+        if(rainy){this.rain.position.set(physics.x,physics.y,physics.z);for(let i=0;i<this.rainDrops.length;i++){const p=this.rainDrops[i],j=i*6;p.y-=dt*15;p.x+=dt*1.1;p.z+=dt*(Math.abs(physics.speed)*.14);if(p.y<0||p.z>22.5||p.x>19){p.y=13;p.x=(Math.random()-.5)*38;p.z=(Math.random()-.5)*45;}this.rainPositions.set([p.x,p.y,p.z,p.x-.10,p.y+.75,p.z-.18],j);}this.rain.geometry.attributes.position.needsUpdate=true;}
         const speed=physics.speed, accel=(speed-this.previousSpeed)/Math.max(dt,.001);this.previousSpeed=speed;
         const k=1-Math.exp(-dt*8);
         const fx=-Math.sin(physics.angle),fz=-Math.cos(physics.angle);
