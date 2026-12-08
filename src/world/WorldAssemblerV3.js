@@ -111,7 +111,8 @@ export class WorldAssemblerV3 {
             polygonOffsetFactor: -1,
             polygonOffsetUnits: -2
         });
-        addSurfaceDetail(this.roadMaterial, 'road', { detail: 0.9 });
+        this.roadWetness={value:0};
+        addSurfaceDetail(this.roadMaterial, 'road', { detail: 0.9, wetness:this.roadWetness });
         this.roadMaterial.envMapIntensity = 0.85;
 
         this.railMaterial = new THREE.MeshStandardMaterial({
@@ -676,6 +677,8 @@ export class WorldAssemblerV3 {
 
         this._time += dt;
         this.waterTime.value += dt;
+        const wet=this.game?.raceManager?.activeEvent?.weather==='rain'?1:0;
+        this.roadWetness.value+=(wet-this.roadWetness.value)*(1-Math.exp(-dt*2));
         this._impactCooldown = Math.max(0, this._impactCooldown - dt);
 
         if (Number.isFinite(playerZ)) {
