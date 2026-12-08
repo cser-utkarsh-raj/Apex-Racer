@@ -149,6 +149,23 @@ export class WorldAssemblerV3 {
             transparent: true,
             opacity: 0.88
         });
+        // Animated ripple normals in world space, independent of streamed plane position.
+        this.waterTime = { value: 0 };
+        this.waterMaterial.onBeforeCompile = shader => {
+            shader.uniforms.uWaterTime = this.waterTime;
+            shader.vertexShader = shader.vertexShader
+                .replace('#include <common>','#include <common>\nvarying vec3 vWaterWorld;')
+                .replace('#include <begin_vertex>','#include <begin_vertex>\nvWaterWorld=(modelMatrix*vec4(transformed,1.0)).xyz;');
+            shader.fragmentShader = shader.fragmentShader
+                .replace('#include <common>','#include <common>\nuniform float uWaterTime; varying vec3 vWaterWorld;')
+                .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+                    vec2 p=vWaterWorld.xz;
+                    float rippleX=cos(p.x*.47+p.y*.19+uWaterTime*1.7)*.10+cos(p.x*1.1-p.y*.63-uWaterTime*2.3)*.035;
+                    float rippleZ=sin(p.y*.55-p.x*.26-uWaterTime*1.25)*.10;
+                    normal=normalize(normal+(viewMatrix*vec4(rippleX,0.0,rippleZ,0.0)).xyz);
+                `);
+        };
+        this.waterMaterial.customProgramCacheKey = () => 'apex-water-v1';
         this.treeMaterial = new THREE.MeshStandardMaterial({
             vertexColors: true,
             roughness: 0.92,
@@ -658,6 +675,7 @@ export class WorldAssemblerV3 {
         }
 
         this._time += dt;
+        this.waterTime.value += dt;
         this._impactCooldown = Math.max(0, this._impactCooldown - dt);
 
         if (Number.isFinite(playerZ)) {
