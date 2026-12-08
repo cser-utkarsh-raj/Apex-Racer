@@ -847,6 +847,8 @@ class ApexGame {
         this.physics.steerAngle = 0;
         this.physics.isDrifting = false;
         this.physics.isNitroActive = false;
+        this.physics.nitroCharge = 1;
+        this.physics.nitroExhausted = false;
 
         if (this.mapLoader && this.mapLoader.syncChunks) {
             this.mapLoader.syncChunks(this.physics.z, true);
@@ -1020,7 +1022,7 @@ class ApexGame {
             this.raceManager.update(delta);
             this.mapLoader.update(delta, this.physics.z);
             
-            const speedKmh = Math.round(this.physics.speed / 0.27778);
+            const speedKmh = Math.round(Math.abs(this.physics.speed) / 0.27778);
             
             if (this.audioEngine) {
                 this.audioEngine.update(speedKmh, this.physics.isDrifting, this.physics.isNitroActive, this.physics.gear, this.physics.rpm);
@@ -1051,7 +1053,7 @@ class ApexGame {
             
             // Dynamic Speed FOV Curve
             const targetFov = 62 + Math.min(16, (speedKmh / 300) * 16) + (this.physics.isNitroActive ? 8 : 0);
-            this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, delta * 8.0);
+            this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-delta * 8.0));
             this.camera.updateProjectionMatrix();
             
             // Multi-Angle Camera System (0: Chase, 1: Hood POV, 2: Far Cinematic)
@@ -1110,15 +1112,16 @@ class ApexGame {
             
             // Sun follow
             if (this.sunLight) {
-                this.sunLight.position.set(this.physics.x + 120, this.physics.y + 250, this.physics.z + 80);
+                const sunOffset = this.world?.style?.sun?.position || this.mapLoader?.style?.sun?.position || [120, 250, 80];
+                this.sunLight.position.set(this.physics.x + sunOffset[0], this.physics.y + sunOffset[1], this.physics.z + sunOffset[2]);
                 this.sunLight.target.position.set(this.physics.x, this.physics.y, this.physics.z);
                 this.sunLight.target.updateMatrixWorld();
             }
             
             this.updateHUD(speedKmh);
-            const baseBloom = (this.world && this.world.bloomStrength) || 1.2;
-            const targetBloom = this.physics.isNitroActive ? baseBloom + 1.1 : baseBloom;
-            this.bloomPass.strength = THREE.MathUtils.lerp(this.bloomPass.strength, targetBloom, delta * 5.0);
+            const baseBloom = this.world?.bloomStrength ?? 1.2;
+            const targetBloom = this.physics.isNitroActive ? baseBloom + 0.30 : baseBloom;
+            this.bloomPass.strength = THREE.MathUtils.lerp(this.bloomPass.strength, targetBloom, 1 - Math.exp(-delta * 5.0));
             this.drawMinimap();
         }
         
@@ -1164,6 +1167,14 @@ class ApexGame {
             rpmBar.style.width = `${rpmPercent}%`;
         }
         
+        const nitroFill = document.getElementById('hud-nitro-fill');
+        const nitroLabel = document.getElementById('hud-nitro-label');
+        const charge = Math.round(100 * (this.physics.nitroCharge ?? 1));
+        if (nitroFill) {
+            nitroFill.style.width = `${charge}%`;
+            nitroFill.style.backgroundColor = this.physics.isNitroActive ? '#72eaff' : '#3a8dff';
+        }
+        if (nitroLabel) nitroLabel.textContent = `${this.physics.isNitroActive ? 'BOOST' : 'NITRO'} ${charge}%`;
         const driftEl = document.getElementById('hud-drift-tag');
         if (driftEl) {
             driftEl.style.visibility = this.physics.isDrifting ? 'visible' : 'hidden';
