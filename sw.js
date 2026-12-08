@@ -6,7 +6,7 @@
  * used, and the page also sends the URLs it loaded so an offline relaunch of a
  * visited world works.
  */
-const VERSION = 'apex-v6-league';
+const VERSION = 'apex-v7-arcade';
 const SHELL_CACHE = `apex-shell-${VERSION}`;
 const RUNTIME_CACHE = `apex-runtime-${VERSION}`;
 const RUNTIME_LIMIT = 1200;
@@ -26,7 +26,9 @@ const SHELL_FALLBACK = [
     './src/ui/TouchControls.js',
     './src/world/DrivingFX.js',
     './src/audio/RacingScore.js',
-    './src/race/WorldTour.js'
+    './src/race/WorldTour.js',
+    './src/vehicles/OriginalCars.js',
+    './src/world/RoadDressing.js'
 ];
 
 self.addEventListener('install', (event) => {
