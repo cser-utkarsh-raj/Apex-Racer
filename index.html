@@ -779,7 +779,7 @@
                 </button>
                 <button id="btn-garage" class="pixel-btn">GARAGE & CARS </button>
                 <button id="btn-world-select" class="pixel-btn">SELECT WORLD </button>
-                <button id="btn-races" class="pixel-btn pixel-btn-accent">CIRCUIT RACES</button>
+                <button id="btn-races" class="pixel-btn pixel-btn-accent">RACES &amp; WORLD TOUR</button>
                 <button id="btn-settings" class="pixel-btn">SETTINGS</button>
             </div>
 
@@ -985,6 +985,20 @@
             </div>
 
             <button id="btn-settings-close" class="pixel-btn pixel-btn-primary" style="margin-top: 8px;">SAVE & CLOSE</button>
+        </div>
+    </div>
+
+    <!-- WORLD TOUR: progressive checkpoint races on the existing baked maps -->
+    <div id="tour-overlay" class="modal-overlay" role="dialog" aria-modal="true" aria-label="World Tour">
+        <div class="modal-box" style="max-height:85vh;overflow-y:auto;">
+            <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;">
+                <div style="font-size:16px;color:var(--gold);">APEX WORLD TOUR</div>
+                <button id="btn-tour-close" type="button" class="pixel-btn">CLOSE</button>
+            </div>
+            <div id="tour-status" style="font-size:9px;color:var(--primary);">0 / 4 STAGES COMPLETE</div>
+            <div style="font-size:9px;color:#a9b4c8;line-height:1.7;">Complete a sprint to unlock the next world. Improve your personal best at any time.</div>
+            <div id="tour-stage-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+            <button type="button" id="btn-current-circuit" class="pixel-btn pixel-btn-accent">CLASSIC CIRCUIT — CURRENT WORLD</button>
         </div>
     </div>
 
