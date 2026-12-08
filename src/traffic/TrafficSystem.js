@@ -165,9 +165,19 @@ export class TrafficSystem {
                 const pdz = player.z - v.z;
                 const dist = Math.hypot(pdx, pdz);
                 
+                // Skill reward once per civilian vehicle, only while overtaking in the travel direction.
+                if (!v.nearMissAwarded && v.lastPlayerDz > 0 && pdz <= 0 &&
+                    Math.abs(pdx) >= 3.4 && Math.abs(pdx) < 5.8 && player.speed > v.speed + 5 && !v.playerContact) {
+                    v.nearMissAwarded = true;
+                    player.nearMisses = (player.nearMisses || 0) + 1;
+                    player.nitroCharge = Math.min(1,(player.nitroCharge || 0) + .12);
+                    this.game.audioEngine?.playSelection();
+                }
+                v.lastPlayerDz = pdz;
                 if (dist < 3.4) {
+                    v.playerContact = true;
                     const overlap = 3.4 - dist;
-                    const nx = pdx / (dist || 1);
+                    const nx = dist > .001 ? pdx / dist : 1;
                     const nz = pdz / (dist || 1);
                     
                     // Physical impulse separation
@@ -176,7 +186,8 @@ export class TrafficSystem {
                     
                     player.vx += nx * 14.0;
                     player.vz += nz * 8.0;
-                    player.speed = Math.max(0, player.speed * 0.5);
+                    player.speed *= 0.65;
+                    player.nitroCharge = Math.max(0,(player.nitroCharge || 0) - .035);
                     
                     // Deflect AI traffic vehicle
                     v.laneOffset = THREE.MathUtils.clamp(v.laneOffset - nx * 0.6, -8, 8);
