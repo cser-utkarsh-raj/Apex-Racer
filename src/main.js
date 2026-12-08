@@ -950,6 +950,7 @@ class ApexGame {
         this.physics.slipAngle = 0;
         this.physics.driftMeters = 0;
         this.physics.nearMisses = 0;
+        this.mapLoader?._roadDressing?.resetPickups();
         this.drivingFX?.reset();
         if (this.carMesh) { this.carMesh.rotation.x = 0; this.carMesh.rotation.z = 0; }
 
