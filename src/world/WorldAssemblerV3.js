@@ -229,7 +229,7 @@ export class WorldAssemblerV3 {
         this.stats.roadModules = this.roads.length;
         this.stats.buildings = this.buildings.length;
         this.stats.trafficProps = this.streetlightCount;
-        this.stats.propInstances = this.streetlightCount;
+        this.stats.propInstances = this.streetlightCount + (this._roadDressing?.propCount || 0);
 
         // First ring is awaited while the loading screen is still visible.
         await this._preloadTiles(spawn.z, token);
@@ -654,7 +654,7 @@ export class WorldAssemblerV3 {
         this.stats.roadModules = this.roads.length;
         this.stats.buildings = this.buildings.length;
         this.stats.trafficProps = this.streetlightCount;
-        this.stats.propInstances = this.streetlightCount;
+        this.stats.propInstances = this.streetlightCount + (this._roadDressing?.propCount || 0);
         this.stats.vegetation = this._treeCount;
         this.stats.tileBytes = this.map ? this.map.loadedBytes : 0;
     }
