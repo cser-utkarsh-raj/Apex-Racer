@@ -1,3 +1,4 @@
+import { ORIGINAL_CARS } from '../vehicles/OriginalCars.js';
 /**
  * GarageUI.js — Master 12 Verified Hypercar & Supercar Lineup
  */
@@ -260,6 +261,7 @@ export class GarageUI {
                 handling: 7.4,
                 drift: 7.9
             }
+            , ...ORIGINAL_CARS
         ];
     }
     
