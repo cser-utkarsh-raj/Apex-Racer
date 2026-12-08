@@ -916,6 +916,11 @@ class ApexGame {
         this.physics.isNitroActive = false;
         this.physics.nitroCharge = 1;
         this.physics.nitroExhausted = false;
+        this.physics.nitroMode = 'NORMAL';
+        this.physics.nitroWasHeld = false;
+        this.physics.slipAngle = 0;
+        this.physics.driftMeters = 0;
+        this.physics.nearMisses = 0;
         this.drivingFX?.reset();
         if (this.carMesh) { this.carMesh.rotation.x = 0; this.carMesh.rotation.z = 0; }
 
@@ -1127,7 +1132,8 @@ class ApexGame {
             this.wheels.rr.forEach(w => spin(w, false));
             
             // Dynamic Speed FOV Curve
-            const targetFov = 62 + Math.min(14, (speedKmh / 300) * 14) + (this.physics.isNitroActive ? 10 : 0);
+            const boostFov = this.physics.nitroMode === 'SHOCKWAVE' ? 13 : this.physics.nitroMode === 'PERFECT' ? 10 : 7;
+            const targetFov = 62 + Math.min(14, (speedKmh / 300) * 14) + (this.physics.isNitroActive ? boostFov : 0);
             this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-delta * 8.0));
             this.camera.updateProjectionMatrix();
             
@@ -1260,12 +1266,13 @@ class ApexGame {
         const charge = Math.round(100 * (this.physics.nitroCharge ?? 1));
         if (nitroFill) {
             nitroFill.style.width = `${charge}%`;
-            nitroFill.style.backgroundColor = this.physics.isNitroActive ? '#72eaff' : '#3a8dff';
+            nitroFill.style.backgroundColor = this.physics.isNitroActive ? (this.physics.nitroMode === 'SHOCKWAVE' ? '#d56bff' : this.physics.nitroMode === 'PERFECT' ? '#72eaff' : '#ffc35b') : '#3a8dff';
         }
-        if (nitroLabel) nitroLabel.textContent = `${this.physics.isNitroActive ? 'BOOST' : 'NITRO'} ${charge}%`;
+        if (nitroLabel) nitroLabel.textContent = `${this.physics.isNitroActive ? this.physics.nitroMode : charge >= 95 ? 'SHOCKWAVE READY' : charge >= 35 && charge <= 65 ? 'PERFECT READY' : 'NITRO'} ${charge}%`;
         const driftEl = document.getElementById('hud-drift-tag');
         if (driftEl) {
-            driftEl.style.visibility = this.physics.isDrifting ? 'visible' : 'hidden';
+            driftEl.style.visibility = this.physics.isDrifting || this.physics.nearMisses > 0 ? 'visible' : 'hidden';
+            driftEl.textContent = `DRIFT ${Math.floor(this.physics.driftMeters || 0)}m · NEAR MISS ${this.physics.nearMisses || 0}`;
         }
         
         if (this.raceManager.state === 'RACING') {
