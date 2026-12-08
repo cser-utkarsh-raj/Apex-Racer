@@ -86,5 +86,20 @@ export function buildRoadDressing(world){
   batch(chunk.solid,solidMaterial);batch(chunk.glow,glowMaterial);
   for(const s of chunk.signs){const mesh=new THREE.Mesh(new THREE.PlaneGeometry(s.width,1.5),signMaterial(s.text));mesh.position.set(s.x,s.y,s.z);group.add(mesh);}
  }
- return {group,propCount:chunks.reduce((n,c)=>n+c.solid.length+c.glow.length+c.signs.length,0),dispose(){for(const mat of materials)mat.dispose();for(const tex of textures)tex.dispose();}};
+ // Floating, animated nitro pickups along alternating driving lanes.
+ const pickups=[],pickupMat=new THREE.MeshBasicMaterial({color:0x5bf4ff,toneMapped:false});
+ materials.push(pickupMat);
+ for(let z=world.route.zMax-110,i=0;z>world.route.zMin+40;z-=150,i++){
+  const b=world.getRoadBounds(z),x=b.centerX+(i%2?1:-1)*world.style.road.width*.21,y=world.getTrackHeight(x,z)+.92;
+  const mesh=new THREE.Mesh(new THREE.OctahedronGeometry(.52),pickupMat);mesh.position.set(x,y,z);group.add(mesh);
+  pickups.push({mesh,x,y,z,used:false,phase:i*.8});
+ }
+ let elapsed=0;
+ return {group,propCount:chunks.reduce((n,c)=>n+c.solid.length+c.glow.length+c.signs.length,0)+pickups.length,
+ resetPickups(){for(const p of pickups){p.used=false;p.mesh.visible=true;}},
+ update(dt,player){elapsed+=dt;for(const p of pickups){if(p.used)continue;p.mesh.rotation.y=elapsed*2.5+p.phase;p.mesh.position.y=p.y+Math.sin(elapsed*4+p.phase)*.17;
+  if(player&&player.speed>2&&Math.abs(player.x-p.x)<1.9&&Math.abs(player.z-p.z)<3.2){p.used=true;p.mesh.visible=false;player.nitroCharge=Math.min(1,(player.nitroCharge||0)+.28);world.game?.audioEngine?.playSelection?.();}
+ }},
+ dispose(){for(const mat of materials)mat.dispose();for(const tex of textures)tex.dispose();}};
+
 }
