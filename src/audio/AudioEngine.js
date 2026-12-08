@@ -1,3 +1,4 @@
+import { buildRacingScore } from './RacingScore.js';
 /**
  * AudioEngine.js - Cinematic Dynamic Audio System for Apex Racer
  * 
@@ -83,6 +84,8 @@ export class AudioEngine {
             this.setupSFX();
             this.setupMusicTracks();
             this.setupAmbient();
+            this.scoreCache = new Map();
+            this.switchMusicTrack('menu');
         } catch (e) {
             console.warn("Web Audio API not supported", e);
         }
@@ -96,7 +99,9 @@ export class AudioEngine {
         // Master Gain
         this.masterGain = this.ctx.createGain();
         this.masterGain.gain.value = 0.5;
-        this.masterGain.connect(this.ctx.destination);
+        const limiter = this.ctx.createDynamicsCompressor();
+        limiter.threshold.value = -12; limiter.ratio.value = 5; limiter.attack.value = .004; limiter.release.value = .18;
+        this.masterGain.connect(limiter); limiter.connect(this.ctx.destination);
         
         // Music Bus
         this.musicGain = this.ctx.createGain();
@@ -418,12 +423,9 @@ export class AudioEngine {
         const now = this.ctx.currentTime;
         
         // City hum (low frequency noise)
-        const cityHum = this.createNoise(0.1, 200, 100);
-        const cityGain = this.ctx.createGain();
-        cityGain.gain.value = 0.15;
-        cityHum.connect(cityGain);
-        cityGain.connect(this.ambientGain);
-        nodes.push({ node: cityHum, gain: cityGain, type: 'cityHum' });
+        const cityHum = this.createNoise(0.8, 200, .12);
+        cityHum.gain.connect(this.ambientGain);
+        nodes.push({ node: { nodes: [cityHum.source, cityHum.filter, cityHum.gain] }, gain: cityHum.gain, type: 'cityHum' });
         
         // Distant sirens (occasional)
         const siren = this.createSirenSound();
@@ -926,14 +928,7 @@ export class AudioEngine {
         if (mode !== 'GAME') this.clearAmbientTimers();
         if (!this.ctx || this.currentMode === mode) return;
         
-        const wasGame = this.currentMode === 'GAME';
         this.currentMode = mode;
-        
-        // Fade out current music
-        this.musicNodes.forEach(node => {
-            if (node.gain) node.gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.3);
-        });
-        this.musicNodes = [];
         
         // Determine track based on mode and world
         let trackId = mode;
@@ -949,41 +944,32 @@ export class AudioEngine {
             this.engineGain.gain.setTargetAtTime(this.engineVolume, this.ctx.currentTime, 0.3);
         } else {
             this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.3);
+            this.roadNoise?.gain.gain.setTargetAtTime(0,this.ctx.currentTime,.1);
         }
     }
     
     switchMusicTrack(trackId) {
         if (!this.ctx) return;
-        const canonicalKey = (trackId === 'MENU' || trackId === 'GARAGE') ? trackId : resolveTrackKey(trackId);
-        if (!this.musicTracks || !this.musicTracks[canonicalKey]) return;
-        
-        // Fade out and stop current music
-        const stopTime = this.ctx.currentTime + 0.35;
-        this.musicNodes.forEach(node => {
-            if (node.gain) {
-                try { node.gain.gain.exponentialRampToValueAtTime(0.001, stopTime); } catch (_) {}
+        const key = resolveTrackKey(String(trackId||'menu').toLowerCase());
+        if (this.activeMusicTrack === key && this.musicNodes.length) return;
+        const now = this.ctx.currentTime, stop = now + .45;
+        for (const node of this.musicNodes) {
+            if (node.gain) { node.gain.gain.cancelScheduledValues(now); node.gain.gain.setTargetAtTime(0,now,.08); }
+            for (const n of [node.source,node.osc,...(node.node?.nodes||[])]) {
+                try { n?.stop?.(stop); } catch (_) {}
             }
-            if (node.osc && typeof node.osc.stop === 'function') {
-                try { node.osc.stop(stopTime); } catch (_) {}
-            }
-            if (node.source && typeof node.source.stop === 'function') {
-                try { node.source.stop(stopTime); } catch (_) {}
-            }
-        });
+        }
         this.musicNodes = [];
-        
-        // Create new music track
-        this.musicNodes = this.musicTracks[canonicalKey]();
-        this.activeMusicTrack = canonicalKey;
-        
-        // Fade in new music
-        this.musicNodes.forEach(node => {
-            if (node.gain) {
-                try { node.gain.gain.setTargetAtTime(this.musicVolume * 0.8, this.ctx.currentTime, 0.5); } catch (_) {}
-            }
-        });
+        this.scoreCache ||= new Map();
+        if (!this.scoreCache.has(key)) this.scoreCache.set(key,buildRacingScore(this.ctx,key));
+        const source = this.ctx.createBufferSource(), gain = this.ctx.createGain();
+        source.buffer = this.scoreCache.get(key); source.loop = true; gain.gain.value = 0;
+        source.connect(gain); gain.connect(this.musicGain);
+        source.onended = () => {source.disconnect();gain.disconnect();};
+        source.start(now); gain.gain.setTargetAtTime(.7,now,.18);
+        this.musicNodes = [{source,gain,type:'score'}]; this.activeMusicTrack = key;
     }
-    
+
     toggleMute() {
         this.resumeContext();
         this.isMuted = !this.isMuted;
@@ -1055,10 +1041,25 @@ export class AudioEngine {
             }
         }
         
-        // Update ambient based on speed
+        // Continuous wind, tire scrub and boost noise, rather than one-shot-only cues.
+        this.updateRoadNoise(speedKmh,isDrifting,isNitro);
         this.updateAmbientIntensity(speedKmh);
     }
     
+    updateRoadNoise(speedKmh, drifting, boost) {
+        const now=this.ctx.currentTime;
+        if(!this.roadNoise){
+            const size=this.ctx.sampleRate*2, buffer=this.ctx.createBuffer(1,size,this.ctx.sampleRate), data=buffer.getChannelData(0);
+            for(let i=0;i<size;i++)data[i]=Math.random()*2-1;
+            const source=this.ctx.createBufferSource(),filter=this.ctx.createBiquadFilter(),gain=this.ctx.createGain();
+            source.buffer=buffer;source.loop=true;filter.type='bandpass';filter.Q.value=.65;gain.gain.value=0;
+            source.connect(filter);filter.connect(gain);gain.connect(this.sfxGain);source.start();this.roadNoise={source,filter,gain};
+        }
+        const ratio=Math.min(1,Math.abs(speedKmh)/300);
+        this.roadNoise.filter.frequency.setTargetAtTime(drifting?1800:boost?1200:350+ratio*850,now,.10);
+        this.roadNoise.gain.gain.setTargetAtTime(Math.min(.18,ratio*.065+(drifting?.09:0)+(boost?.05:0)),now,.08);
+    }
+
     updateEngine(speedKmh, isNitro, rpm) {
         const speed = Math.abs(speedKmh);
         const speedRatio = Math.min(1, speed / 320);
@@ -1066,7 +1067,7 @@ export class AudioEngine {
         // Base frequency based on speed and RPM
         const baseFreq = 30 + Math.pow(speedRatio, 0.8) * 150 + (isNitro ? 30 : 0);
         const rpmFactor = Math.max(0, rpm / 8000);
-        const finalFreq = baseFreq + rpmFactor * 80;
+        const finalFreq = Math.max(24, rpm / 60 * 1.65 + (isNitro ? 14 : 0));
         
         // Update oscillators
         this.engineOscs.forEach((osc, i) => {
@@ -1093,8 +1094,8 @@ export class AudioEngine {
         // Increase music intensity with speed
         this.musicNodes.forEach(node => {
             if (node.gain && node.type !== 'kick' && node.type !== 'hihat') {
-                const intensity = 0.5 + speedRatio * 0.5;
-                node.gain.gain.setTargetAtTime(this.musicVolume * intensity, this.ctx.currentTime, 0.3);
+                const intensity = 0.55 + speedRatio * 0.35;
+                node.gain.gain.setTargetAtTime(intensity, this.ctx.currentTime, 0.3);
             }
         });
     }
@@ -1188,7 +1189,7 @@ export class AudioEngine {
         if (!this.ctx) return;
         
         const now = this.ctx.currentTime;
-        const pitch = 1 + (gear - 1) * 0.1;
+        const pitch = 1 + (Number.isFinite(Number(gear)) ? Number(gear) - 1 : 0) * 0.1;
         
         // Mechanical clunk
         const clunkBuffer = this.ctx.createBuffer(1, this.ctx.sampleRate * 0.1, this.ctx.sampleRate);
