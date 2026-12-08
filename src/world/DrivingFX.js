@@ -31,8 +31,12 @@ export class DrivingFX {
         this.skids=new THREE.InstancedMesh(skidGeo,new THREE.MeshBasicMaterial({color:0x17191e,transparent:true,opacity:.62,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3}),mobile?128:384);
         this.skids.count=0;this.skids.frustumCulled=false;this.skids.instanceMatrix.setUsage(THREE.DynamicDrawUsage);scene.add(this.skids);
         this.skidTransform=new THREE.Object3D();
+        this.headlight=new THREE.SpotLight(0xcce7ff,0,42,.42,.72,1.6);
+        this.headlight.castShadow=false;scene.add(this.headlight,this.headlight.target);
+        this.brakeGlow=new THREE.PointLight(0xff183d,0,5,2);scene.add(this.brakeGlow);
+        this.impactEnergy=0;
     }
-    reset(speed=0) { this.previousSpeed=speed;this.pitch=this.roll=this.carry=0;for(const p of this.particles)p.life=0;this.points.visible=false;this.shadow.visible=false;this.skids.count=0;this.skidCursor=0;this.skidClock=0; }
+    reset(speed=0) { this.previousSpeed=speed;this.pitch=this.roll=this.carry=0;for(const p of this.particles)p.life=0;this.points.visible=false;this.shadow.visible=false;this.skids.count=0;this.skidCursor=0;this.skidClock=0;this.headlight.intensity=0;this.brakeGlow.intensity=0;this.impactEnergy=0; }
     emit(x,y,z,angle,kind) {
         const p=this.particles[this.cursor++%this.count], r=Math.random()-.5;
         const side=(Math.random()<.5?-1:1)*.65;
@@ -41,10 +45,17 @@ export class DrivingFX {
         const velocity=kind!==0?13:3;
         p.vx=Math.sin(angle)*velocity+r*3;p.vz=Math.cos(angle)*velocity+r*3;p.vy=kind!==0?.3:1.1+Math.random();
     }
-    update(dt,physics,car,world,enabled=true) {
+    update(dt,physics,car,world,enabled=true,controls={}) {
         if(!enabled||!physics||!car){this.reset();return;}
         const speed=physics.speed, accel=(speed-this.previousSpeed)/Math.max(dt,.001);this.previousSpeed=speed;
         const k=1-Math.exp(-dt*8);
+        const fx=-Math.sin(physics.angle),fz=-Math.cos(physics.angle);
+        const night=world?.style?.night || world?.game?.sunLight?.intensity<.8;
+        this.headlight.position.set(physics.x+fx*1.7,physics.y+.65,physics.z+fz*1.7);
+        this.headlight.target.position.set(physics.x+fx*24,physics.y-.05,physics.z+fz*24);
+        this.headlight.intensity+=( (night?85:0)-this.headlight.intensity)*k;
+        this.brakeGlow.position.set(physics.x-fx*1.7,physics.y+.48,physics.z-fz*1.7);
+        this.brakeGlow.intensity+=((controls.brake?6:night?1.5:0)-this.brakeGlow.intensity)*k;
         this.pitch+=(THREE.MathUtils.clamp(accel*.0025,-.07,.07)-this.pitch)*k;
         this.roll+=(THREE.MathUtils.clamp(physics.steerInput*Math.abs(speed)*.0019,-.095,.095)-this.roll)*k;
         // Euler YXZ keeps the canonical heading independent of local pitch/roll.
