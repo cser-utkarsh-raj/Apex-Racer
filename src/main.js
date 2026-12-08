@@ -11,6 +11,7 @@ import { VehicleLoader } from './vehicles/VehicleLoader.js';
 import { mergeVehicleParts } from './vehicles/VehicleMerger.js';
 import { WorldAssemblerV3 } from './world/WorldAssemblerV3.js';
 import { createGradePass } from './world/PostFX.js';
+import { DrivingFX } from './world/DrivingFX.js';
 import { TrafficSystem } from './traffic/TrafficSystem.js';
 import { RaceManager } from './race/RaceManager.js';
 import { STAGES, readTour, isUnlocked, recordResult, makeStageEvent } from './race/WorldTour.js';
@@ -157,6 +158,7 @@ class ApexGame {
         this.sunLight.shadow.camera.updateProjectionMatrix();
         this.sunLight.shadow.bias = -0.0004;
         this.scene.add(this.sunLight);
+        this.drivingFX = new DrivingFX(this.scene, this.isTouch);
         
         // Showroom Podium
         const podiumGroup = new THREE.Group();
@@ -873,7 +875,8 @@ class ApexGame {
             }
             if (this.carMesh) {
                 this.carMesh.position.set(0, 0.25, 5000);
-                this.carMesh.rotation.y = 0;
+                this.carMesh.rotation.set(0,0,0,'YXZ');
+                this.drivingFX?.reset();
             }
             if (screen === 'GARAGE') {
                 this.camera.position.set(0, 1.4, 5000 + 4.6);
@@ -913,6 +916,8 @@ class ApexGame {
         this.physics.isNitroActive = false;
         this.physics.nitroCharge = 1;
         this.physics.nitroExhausted = false;
+        this.drivingFX?.reset();
+        if (this.carMesh) { this.carMesh.rotation.x = 0; this.carMesh.rotation.z = 0; }
 
         if (this.mapLoader && this.mapLoader.syncChunks) {
             this.mapLoader.syncChunks(this.physics.z, true);
@@ -980,6 +985,8 @@ class ApexGame {
         
         const contract = await this.vehicleLoader.createVehicleMesh(carInfo.id);
         this.carMesh = contract.root;
+        this.carMesh.rotation.order = 'YXZ';
+        this.drivingFX?.reset();
         
         // STRICT wheel bone matching
         const WHEEL_NAMES = {
@@ -1099,6 +1106,7 @@ class ApexGame {
             this.carMesh.position.set(this.physics.x, this.physics.y, this.physics.z);
             this.carMesh.rotation.y = this.physics.angle;
             
+            this.drivingFX?.update(delta,this.physics,this.carMesh,this.mapLoader,!raceLocked);
             // Wheel animations
             const speed = this.physics.speed;
             const spinDelta = speed * 1.5 * delta;
@@ -1119,7 +1127,7 @@ class ApexGame {
             this.wheels.rr.forEach(w => spin(w, false));
             
             // Dynamic Speed FOV Curve
-            const targetFov = 62 + Math.min(16, (speedKmh / 300) * 16) + (this.physics.isNitroActive ? 8 : 0);
+            const targetFov = 62 + Math.min(14, (speedKmh / 300) * 14) + (this.physics.isNitroActive ? 10 : 0);
             this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-delta * 8.0));
             this.camera.updateProjectionMatrix();
             
@@ -1176,6 +1184,12 @@ class ApexGame {
             const targetRoll = -this.physics.steerInput * speedFactor * (mode === 1 ? 0.02 : 0.045);
             this._camRoll = (this._camRoll || 0) + (targetRoll - (this._camRoll || 0)) * (1 - Math.exp(-delta * 5.0));
             this.camera.rotateZ(this._camRoll);
+            if (mode !== 1 && !raceLocked) {
+                const shake = Math.min(.022, speedFactor * speedFactor * .014 + (this.physics.isNitroActive ? .008 : 0));
+                const t = performance.now() * .001;
+                this.camera.position.y += Math.sin(t * 29) * shake;
+                this.camera.position.x += Math.sin(t * 21) * shake * .6;
+            }
             
             // Sun follow
             if (this.sunLight) {
@@ -1192,7 +1206,14 @@ class ApexGame {
             this.drawMinimap();
         }
         
-        if (this.gradePass) this.gradePass.uniforms.uTime.value += delta;
+        if (this.gradePass) {
+            this.gradePass.uniforms.uTime.value += delta;
+            const speedFx = this.gradePass.uniforms.uSpeed;
+            if (speedFx) {
+                const target = this.currentScreen === 'GAME' && this.physics ? Math.min(1,Math.abs(this.physics.speed)/90) * (this.physics.isNitroActive ? 1 : .32) : 0;
+                speedFx.value += (target-speedFx.value)*(1-Math.exp(-delta*7));
+            }
+        }
 
         // Shadows follow the car, but a 1-frame-old sun position is invisible
         // at speed. Refreshing the map every other frame halves the cost of
