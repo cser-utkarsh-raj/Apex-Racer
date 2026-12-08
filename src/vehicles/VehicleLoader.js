@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createOriginalVehicle } from './OriginalCars.js';
 
 /**
  * VehicleLoader.js — Canonical Absolute-Pivot World-Space Bedrock Assembler
@@ -163,6 +164,8 @@ export class VehicleLoader {
     }
     
     async createVehicleMesh(id) {
+        const original = createOriginalVehicle(id);
+        if (original) return original;
         const modelData = await this.loadModelData(id);
         const texture = this.loadTexture(id);
 
