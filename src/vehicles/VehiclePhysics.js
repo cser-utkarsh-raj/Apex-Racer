@@ -46,6 +46,8 @@ export class VehiclePhysics {
         this.isNitroActive = false;
         this.nitroCharge = 1;
         this.nitroExhausted = false;
+        this.slipAngle = 0;
+        this.driftMeters = 0;
     }
     
     update(delta, controls) {
@@ -70,7 +72,7 @@ export class VehiclePhysics {
         if (controls.throttle) {
             if (this.speed < -0.5) {
                 // Braking out of reverse
-                this.speed += this.specs.brakeForce * delta;
+                this.speed = Math.min(0,this.speed + this.specs.brakeForce * delta);
             } else {
                 let accel = this.specs.acceleration;
                 if (this.isNitroActive) accel *= this.specs.nitroMultiplier;
@@ -128,8 +130,8 @@ export class VehiclePhysics {
         this.steerAngle = this.steerInput * 0.35;
         
         // 3. Stable Progressive Yaw Rate & Stationary Pivot
-        const isHandbrake = controls.handbrake && speedKmh > 20;
-        this.isDrifting = isHandbrake;
+        const isHandbrake = controls.handbrake && this.speed > 5.56;
+        this.isDrifting = Boolean(isHandbrake && (Math.abs(this.steerInput) > .08 || Math.abs(this.slipAngle) > .08));
         
         const baseTurnRate = 1.15 * (this.specs.handling || 1.0);
         
@@ -157,10 +159,19 @@ export class VehiclePhysics {
         let targetVz = forwardZ * this.speed;
         
         // Lateral traction & slide recovery: glued to the road when driving straight
-        const lateralGrip = this.isDrifting ? (this.specs.driftGrip || 0.82) : 0.98;
-        const tractionResponse = 1 - Math.exp(-delta * lateralGrip * 16.0);
-        this.vx = THREE.MathUtils.lerp(this.vx, targetVx, tractionResponse);
-        this.vz = THREE.MathUtils.lerp(this.vz, targetVz, tractionResponse);
+        // Separate longitudinal and lateral response: the car retains momentum
+        // sideways during a drift instead of rotating its entire velocity instantly.
+        const rightX = Math.cos(this.angle), rightZ = -Math.sin(this.angle);
+        const forwardVelocity = this.vx * forwardX + this.vz * forwardZ;
+        const sideVelocity = this.vx * rightX + this.vz * rightZ;
+        const offRoad = this.game.mapLoader?.getClassification?.(this.x,this.z) === 1;
+        const longitudinal = THREE.MathUtils.lerp(forwardVelocity,this.speed,1-Math.exp(-delta*16));
+        const grip = this.isDrifting ? (this.specs.driftGrip || .82)*3.3 : offRoad ? 7 : 15;
+        const lateral = sideVelocity * Math.exp(-delta*grip);
+        this.vx = forwardX * longitudinal + rightX * lateral;
+        this.vz = forwardZ * longitudinal + rightZ * lateral;
+        this.slipAngle = Math.atan2(lateral,Math.max(1,Math.abs(longitudinal)));
+        if(this.isDrifting && Math.abs(this.slipAngle)>.08) this.driftMeters += Math.hypot(this.vx,this.vz)*delta;
         
         // 5. Integrate Position
         this.x += this.vx * delta;
