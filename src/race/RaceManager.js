@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { goalProgress } from './WorldTour.js';
 
 /**
  * RaceManager.js — Race Events, Countdown, Lap Tracking & Finish Flow
@@ -46,6 +47,7 @@ export class RaceManager {
         this.countdownTimer = 1.0;
         
         // Checkpoints are ordered toward -Z: spawn upstream, facing the road.
+        this.stats = { speed:0, drift:0, nearMiss:0 };
         const startCp = eventData.checkpoints[0];
         const world = this.game.mapLoader;
         const z = Math.min(startCp.z + 35, (world.route?.zMax ?? Infinity) - 4);
@@ -85,13 +87,14 @@ export class RaceManager {
         
         const cylGeo = new THREE.CylinderGeometry(cp.radius, cp.radius, 40, 24, 1, true);
         const beaconMesh = new THREE.Mesh(cylGeo, this.beaconMat);
-        beaconMesh.position.set(cp.x, 20, cp.z);
+        const ground = this.game.mapLoader?.getHeight(cp.x,cp.z) ?? 0;
+        beaconMesh.position.set(cp.x, ground + 20, cp.z);
         this.beaconGroup.add(beaconMesh);
         
         const ringGeo = new THREE.TorusGeometry(cp.radius, 0.4, 8, 24);
         ringGeo.rotateX(Math.PI / 2);
         const ringMesh = new THREE.Mesh(ringGeo, this.ringMat);
-        ringMesh.position.set(cp.x, 1.5, cp.z);
+        ringMesh.position.set(cp.x, ground + .25, cp.z);
         this.beaconGroup.add(ringMesh);
     }
     
@@ -116,7 +119,7 @@ export class RaceManager {
                     }
                 }
                 
-                if (this.countdown < 0) {
+                if (this.countdown <= 0) {
                     this.state = 'RACING';
                     if (cdEl) {
                         setTimeout(() => { cdEl.style.display = 'none'; }, 600);
@@ -128,6 +131,8 @@ export class RaceManager {
         
         if (this.state === 'RACING') {
             this.raceTime += delta;
+            const p=this.game.physics;
+            if(p){this.stats.speed=Math.max(this.stats.speed,Math.abs(p.speed)*3.6);this.stats.drift=Math.max(this.stats.drift,p.driftMeters||0);this.stats.nearMiss=Math.max(this.stats.nearMiss,p.nearMisses||0);}
             
             const playerX = this.game.physics ? this.game.physics.x : 0;
             const playerZ = this.game.physics ? this.game.physics.z : 0;
@@ -137,6 +142,7 @@ export class RaceManager {
                 const dist = Math.hypot(playerX - cp.x, playerZ - cp.z);
                 if (dist < cp.radius + 5.0) {
                     this.currentCheckpointIdx++;
+                    this.game.audioEngine?.playSelection();
                     
                     if (this.currentCheckpointIdx >= this.activeEvent.checkpoints.length) {
                         if (this.currentLap < this.activeEvent.laps) {
@@ -156,8 +162,9 @@ export class RaceManager {
         this.state = 'FINISHED';
         this.updateBeacons();
         
-        const rewardCash = this.activeEvent.rewardCash || 15000;
-        const rewardRep = this.activeEvent.rewardRep || 250;
+        const bonus = Boolean(this.activeEvent.goal && goalProgress(this.activeEvent.goal,this.stats) >= 1);
+        const rewardCash = (this.activeEvent.rewardCash || 15000) + (bonus?5000:0);
+        const rewardRep = (this.activeEvent.rewardRep || 250) + (bonus?100:0);
         
         if (this.onRaceFinished) {
             this.onRaceFinished({
@@ -165,7 +172,8 @@ export class RaceManager {
                 time: this.raceTime,
                 rewardCash: rewardCash,
                 rewardRep: rewardRep,
-                tourStage: this.activeEvent.tourStage || null
+                tourStage: this.activeEvent.tourStage || null,
+                ending: this.activeEvent.ending || '', goal: this.activeEvent.goal, bonus, stats: {...this.stats}
             });
         }
     }
