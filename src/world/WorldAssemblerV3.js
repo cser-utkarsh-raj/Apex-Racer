@@ -13,6 +13,7 @@ import { resolveWorldStyle } from './WorldStyles.js';
 import { addSurfaceDetail, applyGradeStyle, createEnvironment } from './Visuals.js';
 import { buildTileVegetation, buildRoadsideHedges } from './Vegetation.js';
 import { buildLandmarks } from './Landmarks.js';
+import { buildRoadDressing } from './RoadDressing.js';
 
 /**
  * WorldAssemblerV3 — APEX real-map world engine.
@@ -215,6 +216,8 @@ export class WorldAssemblerV3 {
         this._buildSky();
         this._buildRoadFurniture();
         this._buildLandmarks();
+        this._roadDressing = buildRoadDressing(this);
+        this.worldGroup.add(this._roadDressing.group);
         this._buildWater();
         this._buildEvents();
         this._buildCollision();
@@ -612,6 +615,7 @@ export class WorldAssemblerV3 {
     }
 
     _clearWorld() {
+        if(this._roadDressing){this._roadDressing.dispose();this._roadDressing=null;}
         for (const [key, entry] of this.activeTiles) {
             if (entry.group) {
                 this.worldGroup.remove(entry.group);
