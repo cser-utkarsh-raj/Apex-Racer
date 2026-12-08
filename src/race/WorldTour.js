@@ -26,5 +26,5 @@ export function goalLabel(goal){if(!goal)return '';return goal.type==='speed'?`R
 export function goalProgress(goal,stats={}){if(!goal)return 0;return Math.max(0,Math.min(1,(Number(stats[goal.type])||0)/goal.value));}
 export function makeStageEvent(index,baseEvent){
  const s=STAGES[index];if(!s||!baseEvent?.checkpoints?.length)throw new Error('World Tour stage is not available');
- return {...baseEvent,id:'tour_'+s.id,name:s.name,laps:s.laps,tourStage:s.id,briefing:s.briefing,ending:s.ending,goal:s.goal,mode:s.mode};
+ return {...baseEvent,id:'tour_'+s.id,name:s.name,laps:s.laps,tourStage:s.id,briefing:s.briefing,ending:s.ending,goal:s.goal,mode:s.mode,weather:['neo_afterdark','apex_finale'].includes(s.id)?'rain':'clear'};
 }
