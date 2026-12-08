@@ -48,6 +48,9 @@ export class VehiclePhysics {
         this.nitroExhausted = false;
         this.slipAngle = 0;
         this.driftMeters = 0;
+        this.nearMisses = 0;
+        this.nitroMode = 'NORMAL';
+        this.nitroWasHeld = false;
     }
     
     update(delta, controls) {
@@ -60,9 +63,14 @@ export class VehiclePhysics {
         // Finite boost: release after depletion, recharge while driving/drifting.
         const forwardBoost = controls.throttle && !controls.brake && this.speed >= 0;
         if (!controls.nitro) this.nitroExhausted = false;
+        if (controls.nitro && !this.nitroWasHeld) {
+            this.nitroMode = this.nitroCharge >= .95 ? 'SHOCKWAVE' : this.nitroCharge >= .35 && this.nitroCharge <= .65 ? 'PERFECT' : 'NORMAL';
+        }
+        this.nitroWasHeld = Boolean(controls.nitro);
+        const boostLevel = this.nitroMode === 'SHOCKWAVE' ? 2 : this.nitroMode === 'PERFECT' ? 1 : 0;
         this.isNitroActive = Boolean(forwardBoost && controls.nitro && !this.nitroExhausted && this.nitroCharge > 0);
         if (this.isNitroActive) {
-            this.nitroCharge = Math.max(0, this.nitroCharge - delta * 0.20);
+            this.nitroCharge = Math.max(0, this.nitroCharge - delta * [.18,.23,.31][boostLevel]);
             if (this.nitroCharge === 0) this.nitroExhausted = true;
         } else if (this.speed > 5) {
             const driftRecharge = controls.handbrake && Math.abs(this.steerInput) > 0.2;
@@ -75,10 +83,10 @@ export class VehiclePhysics {
                 this.speed = Math.min(0,this.speed + this.specs.brakeForce * delta);
             } else {
                 let accel = this.specs.acceleration;
-                if (this.isNitroActive) accel *= this.specs.nitroMultiplier;
+                if (this.isNitroActive) accel *= this.specs.nitroMultiplier * [1,1.12,1.28][boostLevel];
                 
                 // Power curve with exponential drag above 250 km/h
-                const speedCap = topSpeedMs * (this.isNitroActive ? 1.12 : 1);
+                const speedCap = topSpeedMs * (this.isNitroActive ? [1.12,1.17,1.23][boostLevel] : 1);
                 const speedRatio = Math.max(0, this.speed / speedCap);
                 const powerFactor = Math.max(0.15, 1.0 - Math.pow(speedRatio, 1.8));
                 this.speed = this.speed > speedCap
